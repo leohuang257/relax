@@ -9,37 +9,57 @@ Relax is a high-performance RL post-training engine for multi-modal and agentic 
 ## Common Commands
 
 ```bash
-pip install -e .                      # Install package in dev mode
-pip install -r requirements.txt       # Install dependencies
-make format                           # Run pre-commit (ruff, isort, mdformat, docformatter)
-make lint                             # Run flake8 + mypy on relax/
-make test                             # Run pytest tests/
-pytest tests/test_foo.py::test_bar    # Run a single test
-pre-commit run --all-files            # Lint + format (must run before commits)
-make docs-dev                         # Start VitePress docs dev server
+pip install -e . && pip install -r requirements.txt
+make format    # pre-commit (ruff, isort, mdformat)
+make lint      # flake8 + mypy on relax/
+make test      # pytest tests/
+pytest tests/test_foo.py::test_bar
+pre-commit run --all-files
+make docs-dev  # VitePress docs
 ```
 
 ## Architecture
 
-Three-layer service-oriented architecture on Ray Serve:
+Six-layer service-oriented architecture on Ray Serve:
 
-1. **Controller** (`relax/core/controller.py`) - Top-level training loop, service orchestration, health monitoring
-2. **Service** (`relax/core/service.py`) - Lifecycle management, GPU placement groups, Ray Serve deployment wrapper
-3. **Components** (`relax/components/`) - Concrete RL services: Actor, Critic, Rollout, Advantages, GenRM, ActorFwd
+1. **Entrypoints** (`relax/entrypoints/`) - CLI entry, Ray init, Controller launch
+2. **Orchestration** (`relax/core/`) - Controller (training loop), Service (placement/lifecycle), Registry (algorithm→roles)
+3. **Components** (`relax/components/`) - Ray Serve deployments: Actor, Rollout, Critic, Advantages, GenRM, ActorFwd
+4. **Engine** (`relax/engine/`) - Rollout generation, rewards, router, data filters
+5. **Backends** (`relax/backends/`) - Megatron training + SGLang inference
+6. **Distributed** (`relax/distributed/`) - Ray actor groups, DCS weight sync
 
-Two execution modes:
+Two execution modes: **Colocate (Sync)** — Actor & Rollout time-share GPUs; **Fully Async** — independent clusters via TransferQueue.
 
-- **Colocate (Sync)** - Actor & Rollout time-share same GPUs
-- **Fully Async** - Independent GPU clusters per role with streaming data via TransferQueue
+Entry: `python relax/entrypoints/train.py [args]` — CLI from `relax/utils/arguments.py` (extends Megatron parser). Algorithm→roles: `relax/core/registry.py`.
 
-Key subsystems:
+## Project Structure
 
-- **Backends** (`relax/backends/`) - Megatron training backend (TP/PP/CP/EP) and SGLang inference engine
-- **Engine** (`relax/engine/`) - Rollout generation, pluggable reward functions (`engine/rewards/`), data filtering, request routing
-- **Distributed** (`relax/distributed/`) - Ray cluster management, DCS (NCCL broadcast-based weight sync)
-- **Algorithm Registry** (`relax/core/registry.py`) - Maps algorithm names to component roles
+| Path | Purpose |
+|------|---------|
+| `relax/entrypoints/` | `train.py`, metrics/visualize entrypoints |
+| `relax/core/` | Controller, Service, Registry |
+| `relax/components/` | Ray Serve RL role deployments |
+| `relax/engine/` | Rollout engine, pluggable rewards, router |
+| `relax/backends/` | Megatron + SGLang backends |
+| `relax/distributed/` | Ray placement, DCS checkpoint sync |
+| `relax/agentic/` | Multi-turn agentic RL pipeline |
+| `scripts/training/` | Launch scripts (primary tuning surface) |
+| `scripts/entrypoint/` | `ray-job.sh` for cluster submission |
+| `tests/` | Pytest suites (mirrors `relax/` layout) |
+| `examples/` | End-to-end recipes (deepeyes, OPD, GenRM) |
+| `skills/` | Claude Code agent/dev skills |
 
-Entry point: `python relax/entrypoints/train.py [args]` with CLI args defined in `relax/utils/arguments.py` (extends Megatron-LM parser).
+## Where to Look
+
+| Task | Location |
+|------|----------|
+| Add reward function | `relax/engine/rewards/` |
+| Register algorithm roles | `relax/core/registry.py` |
+| Change training loop | `relax/core/controller.py` |
+| Tune launch params | `scripts/training/` (not `arguments.py` without approval) |
+| Megatron backend | `relax/backends/megatron/` |
+| Weight sync (DCS) | `relax/distributed/checkpoint_service/` |
 
 ## Code Standards
 
@@ -79,4 +99,4 @@ When unsure, leave `TODO(agent)` comment and explain constraints.
 
 ## Commits
 
-Follow `skills/git-commit/SKILL.md`. Only create local commits, never push.
+Follow `skills/git-commit/SKILL.md`. Conventional Commits (`feat(scope):`, `fix(scope):`, `docs:`). PR checklist: pre-commit + pytest. Only create local commits, never push.
